@@ -1,0 +1,13 @@
+*.cmd
+*.ko
+*.mod
+*.mod.c
+*.o
+Module.symvers
+modules.order
+.tmp_versions/
+/.negative/
+/results/
+/tests/sbpipe_test
+/Bao_cao_sbpipe.pdf
+/sbpipe.bundle
