@@ -12,6 +12,7 @@ marker="sbpipe-test-$(date +%s)-$$"
 failures=0
 owned=0
 liveness=1
+export SBPIPE_NODE=0
 
 note_failure() {
     printf 'FAIL %s\n' "$*"
@@ -49,6 +50,36 @@ run_case() {
         esac
     fi
     cleanup
+}
+
+dual_stress() {
+    load "$module" || return 1
+    SBPIPE_NODE=0 timeout -k 3 145 "$testbin" T13 > "$out/node0.log" 2>&1 &
+    left=$!
+    SBPIPE_NODE=1 timeout -k 3 145 "$testbin" T13 > "$out/node1.log" 2>&1 &
+    right=$!
+    wait "$left" || { note_failure "T13 node0"; liveness=0; }
+    wait "$right" || { note_failure "T13 node1"; liveness=0; }
+    for node in 0 1; do
+        echo "T13 /dev/sbpipe$node"
+        cat "$out/node$node.log"
+    done
+    cleanup && clean_state
+}
+
+extra_checks() {
+    for cap in 97 257 1021; do
+        load "$module" capacity="$cap" || return 1
+        for node in 0 1; do
+            for id in T19 T20 T21; do
+                if ! SBPIPE_NODE="$node" timeout -k 2 25 "$testbin" "$id"; then
+                    note_failure "$id node=$node cap=$cap"
+                    liveness=0
+                fi
+            done
+        done
+        cleanup && clean_state || return 1
+    done
 }
 
 test_unload() {
@@ -96,7 +127,7 @@ capture_kernel_log() {
     sed -n "/$marker BEGIN/,/$marker END/p" "$out/dmesg.log" > "$out/dmesg-test.log"
     grep -Fq "$marker BEGIN" "$out/dmesg-test.log" &&
         grep -Fq "$marker END" "$out/dmesg-test.log" || return 1
-    if grep -Eina '(^|[^[:alnum:]_])(oops|BUG|WARNING)([^[:alnum:]_]|$)' \
+    if grep -Eina '(^|[^[:alnum:]_])(oops|BUG|WARNING|possible circular locking dependency detected|inconsistent lock state|turning off the locking correctness validator|scheduling while atomic|held lock freed|possible recursive locking detected)([^[:alnum:]_]|$)' \
         "$out/dmesg-test.log"; then
         return 1
     else
@@ -128,7 +159,12 @@ main() {
     done
     if test_unload; then printf 'PASS T11\n'; else note_failure T11; fi
     cleanup || return 1
-    run_case T13 100 || return 1
+    dual_stress || return 1
+    extra_checks || return 1
+    if [ -r /proc/lockdep_stats ]; then
+        cat /proc/lockdep_stats > "$out/lockdep.log"
+        grep -Eq "debug_locks:[[:space:]]+0" "$out/lockdep.log" && liveness=0
+    fi
     if [ "$liveness" -eq 1 ]; then
         printf 'PASS T14 (wait/wakeup and stress completed without timeout)\n'
     else

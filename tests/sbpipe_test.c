@@ -22,6 +22,8 @@
 #define DEV1 "/dev/sbpipe1"
 
 static size_t capacity;
+static const char *target = DEV0;
+static unsigned char channel_tag;
 
 static void fail(const char *format, ...)
 {
@@ -210,7 +212,7 @@ static struct outcome finish_worker(struct worker worker)
 static void fifo(void)
 {
 	char data[16];
-	int fd = device(DEV0, O_RDWR | O_NONBLOCK);
+	int fd = device(target, O_RDWR | O_NONBLOCK);
 
 	CHECK(write(fd, "abcdef", 6) == 6);
 	CHECK(read(fd, data, 2) == 2 && memcmp(data, "ab", 2) == 0);
@@ -223,8 +225,8 @@ static void fifo(void)
 
 static void read_wait(void)
 {
-	int rd = device(DEV0, O_RDONLY);
-	int wr = device(DEV0, O_WRONLY);
+	int rd = device(target, O_RDONLY);
+	int wr = device(target, O_WRONLY);
 	struct worker worker = start_worker(rd, wr, OP_READ, 1);
 	struct outcome result;
 
@@ -240,16 +242,16 @@ static void read_wait(void)
 static void end_of_file(void)
 {
 	char byte;
-	int rd = device(DEV0, O_RDONLY);
+	int rd = device(target, O_RDONLY);
 	int wr;
 	struct worker worker;
 
 	CHECK(read(rd, &byte, 1) == 0);
-	wr = device(DEV0, O_WRONLY);
+	wr = device(target, O_WRONLY);
 	CHECK(write(wr, "d", 1) == 1 && close(wr) == 0);
 	CHECK(read(rd, &byte, 1) == 1 && byte == 'd');
 	CHECK(read(rd, &byte, 1) == 0);
-	wr = device(DEV0, O_WRONLY);
+	wr = device(target, O_WRONLY);
 	worker = start_worker(rd, wr, OP_READ, 1);
 	await_wait(&worker);
 	CHECK(close(wr) == 0);
@@ -261,7 +263,7 @@ static void short_write(void)
 {
 	char *sample = malloc(capacity + 1);
 	char *data = malloc(capacity);
-	int fd = device(DEV0, O_RDWR | O_NONBLOCK);
+	int fd = device(target, O_RDWR | O_NONBLOCK);
 	size_t i;
 
 	CHECK(sample && data);
@@ -282,7 +284,7 @@ static void short_write(void)
 static void write_wait(void)
 {
 	char byte;
-	int fd = device(DEV0, O_RDWR);
+	int fd = device(target, O_RDWR);
 	struct worker worker;
 
 	fill(fd);
@@ -297,7 +299,7 @@ static void write_wait(void)
 static void atomic_write(void)
 {
 	char data[RECORD_SIZE];
-	int fd = device(DEV0, O_RDWR);
+	int fd = device(target, O_RDWR);
 	struct worker worker;
 	size_t i;
 
@@ -318,7 +320,7 @@ static void atomic_write(void)
 static void nonblock(void)
 {
 	char data[RECORD_SIZE] = { 0 };
-	int fd = device(DEV0, O_RDWR | O_NONBLOCK);
+	int fd = device(target, O_RDWR | O_NONBLOCK);
 
 	CHECK(read(fd, data, 1) == -1 && errno == EAGAIN);
 	fill(fd);
@@ -332,7 +334,7 @@ static void nonblock(void)
 
 static void interruption(void)
 {
-	int fd = device(DEV0, O_RDWR);
+	int fd = device(target, O_RDWR);
 	struct worker worker = start_worker(fd, -1, OP_READ, 1);
 	struct outcome result;
 
@@ -356,7 +358,7 @@ static void bad_address(void)
 	long page = sysconf(_SC_PAGESIZE);
 	unsigned char data[RECORD_SIZE];
 	unsigned char actual[RECORD_SIZE];
-	int fd = device(DEV0, O_RDWR | O_NONBLOCK);
+	int fd = device(target, O_RDWR | O_NONBLOCK);
 	char *mapping, *partial, *padding;
 
 	CHECK(page >= RECORD_SIZE);
@@ -397,7 +399,7 @@ static short readiness(int fd)
 static void poll_io(void)
 {
 	char byte;
-	int fd = device(DEV0, O_RDWR | O_NONBLOCK);
+	int fd = device(target, O_RDWR | O_NONBLOCK);
 	struct worker worker;
 	struct outcome result;
 
@@ -473,6 +475,7 @@ static void *stress_writer(void *arg)
 		if (worker->total >= RECORD_LIMIT)
 			fail("record limit reached for writer %u", worker->id);
 		make_record(record, worker->id, worker->total);
+		record[RECORD_SIZE - 1] ^= channel_tag;
 		if (write(worker->fd, record, RECORD_SIZE) != RECORD_SIZE)
 			fail("writer %u did not commit a whole record", worker->id);
 		worker->total++;
@@ -490,6 +493,8 @@ static void *stress_reader(void *arg)
 
 	start_timing();
 	while ((n = read(worker->fd, record, RECORD_SIZE)) > 0) {
+		if (n == RECORD_SIZE)
+			record[RECORD_SIZE - 1] ^= channel_tag;
 		if (n != RECORD_SIZE || !valid_record(record, &writer, &sequence) ||
 		    !mark_record(seen[writer], sequence))
 			atomic_fetch_add_explicit(&faults, 1, memory_order_relaxed);
@@ -509,12 +514,12 @@ static void stress(unsigned int seconds)
 
 	CHECK(pthread_barrier_init(&start, NULL, WRITERS + READERS + 1) == 0);
 	for (i = 0; i < WRITERS; i++) {
-		writers[i].fd = device(DEV0, O_WRONLY);
+		writers[i].fd = device(target, O_WRONLY);
 		writers[i].id = i;
 		CHECK(pthread_create(&wthreads[i], NULL, stress_writer, &writers[i]) == 0);
 	}
 	for (i = 0; i < READERS; i++) {
-		readers[i].fd = device(DEV0, O_RDONLY);
+		readers[i].fd = device(target, O_RDONLY);
 		CHECK(pthread_create(&rthreads[i], NULL, stress_reader, &readers[i]) == 0);
 	}
 	started = now();
@@ -561,6 +566,109 @@ static void checker_fixture(void)
 	puts("checker rejected duplicate, missing and interleaved records");
 }
 
+/* Compare each operation with a compacting linear queue, never a second ring. */
+static void replay(void)
+{
+	const size_t lengths[] = { 1, 7, 31, 63, 64, 65, 87, 129 };
+	unsigned char *q = malloc(capacity), sent[129], got[129];
+	size_t used = 0, bytes = 0, rejected = 0, partial = 0, i;
+	uint32_t seed = 20261209;
+	int fd = device(target, O_RDWR | O_NONBLOCK);
+
+	CHECK(q != NULL);
+	for (i = 0; i < 4096; ++i) {
+		size_t j, n, expected;
+		ssize_t rc;
+
+		seed = 1664525U * seed + 1013904223U;
+		n = lengths[(seed >> 20) & 7];
+		if (seed >> 31) {
+			expected = capacity - used;
+			if (expected >= n)
+				expected = n;
+			else if (n <= RECORD_SIZE)
+				expected = 0;
+			for (j = 0; j < n; ++j)
+				sent[j] = (unsigned char)(seed + j * 17);
+			rc = write(fd, sent, n);
+			if (expected) {
+				CHECK(rc == (ssize_t)expected);
+				memcpy(q + used, sent, expected);
+				used += expected;
+				bytes += expected;
+				partial += expected < n;
+			}
+		} else {
+			expected = used < n ? used : n;
+			rc = read(fd, got, n);
+			if (expected) {
+				CHECK(rc == (ssize_t)expected);
+				CHECK(!memcmp(q, got, expected));
+				used -= expected;
+				memmove(q, q + expected, used);
+			}
+		}
+		if (!expected) {
+			CHECK(rc == -1 && errno == EAGAIN);
+			rejected++;
+		}
+		CHECK(readiness(fd) == ((used ? POLLIN : 0) |
+		       (used < capacity ? POLLOUT : 0)));
+	}
+	for (i = 0; i < used; ++i)
+		CHECK(read(fd, got, 1) == 1 && got[0] == q[i]);
+	CHECK(read(fd, got, 1) == -1 && errno == EAGAIN);
+	CHECK(bytes > capacity && rejected > 0 && partial > 0);
+	printf("model %s cap=%zu steps=4096 bytes=%zu again=%zu short=%zu\n",
+	       target, capacity, bytes, rejected, partial);
+	CHECK(close(fd) == 0);
+	free(q);
+}
+
+/* A single byte can satisfy only one of two readers. */
+static void one_winner(void)
+{
+	int rd = device(target, O_RDONLY);
+	int wr = device(target, O_WRONLY);
+	struct worker jobs[2];
+	struct pollfd watch[2];
+	int first, other;
+
+	for (int i = 0; i < 2; i++) {
+		jobs[i] = start_worker(rd, wr, OP_READ, 1);
+		await_wait(&jobs[i]);
+		watch[i] = (struct pollfd){ .fd = jobs[i].result_fd, .events = POLLIN };
+	}
+	CHECK(write(wr, "Q", 1) == 1);
+	CHECK(poll(watch, 2, 3000) == 1);
+	first = (watch[0].revents & POLLIN) ? 0 : 1;
+	other = 1 - first;
+	struct outcome answer = finish_worker(jobs[first]);
+	CHECK(answer.n == 1 && answer.byte == 'Q');
+	await_wait(&jobs[other]);
+	CHECK(close(wr) == 0);
+	CHECK(finish_worker(jobs[other]).n == 0);
+	CHECK(close(rd) == 0);
+	printf("race %s: one Q, second reader waited then EOF\n", target);
+}
+
+static void writer_alias(void)
+{
+	int rd = device(target, O_RDONLY | O_NONBLOCK);
+	int wr = device(target, O_WRONLY);
+	int alias = dup(wr);
+	char b;
+
+	CHECK(alias >= 0 && close(wr) == 0);
+	CHECK(read(rd, &b, 1) == -1 && errno == EAGAIN);
+	CHECK(write(alias, "Z", 1) == 1 && close(alias) == 0);
+	CHECK(read(rd, &b, 1) == 1 && b == 'Z');
+	CHECK(read(rd, &b, 1) == 0);
+	CHECK(close(rd) == 0);
+	printf("dup %s: EAGAIN -> Z -> EOF\n", target);
+}
+
+
 int main(int argc, char **argv)
 {
 	const struct {
@@ -571,10 +679,19 @@ int main(int argc, char **argv)
 		{ "T04", short_write }, { "T05", write_wait }, { "T06", atomic_write },
 		{ "T07", nonblock }, { "T08", interruption }, { "T09", bad_address },
 		{ "T10", poll_io }, { "T12", two_devices }, { "T16", checker_fixture },
+		{ "T19", replay }, { "T20", one_winner }, { "T21", writer_alias },
 	};
 	unsigned int i, seconds;
 	FILE *param;
 
+	const char *node = getenv("SBPIPE_NODE");
+
+	if (node && !strcmp(node, "1")) {
+		target = DEV1;
+		channel_tag = 0xa5;
+	} else if (node && strcmp(node, "0")) {
+		fail("SBPIPE_NODE must be 0 or 1");
+	}
 	CHECK(argc == 2 || (argc == 3 && !strcmp(argv[1], "T13")));
 	if (strcmp(argv[1], "T16")) {
 		param = fopen("/sys/module/sbpipe/parameters/capacity", "r");

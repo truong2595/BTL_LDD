@@ -43,6 +43,15 @@ static size_t advance(size_t offset, size_t len)
 	return len < until_wrap ? offset + len : len - until_wrap;
 }
 
+/* Check each committed transition while the snapshot is still protected. */
+static void check_ring(struct sbpipe_device *dev)
+{
+	lockdep_assert_held(&dev->lock);
+	WARN_ON_ONCE(dev->head >= capacity || dev->tail >= capacity ||
+		     dev->count > capacity ||
+		     advance(dev->head, dev->count) != dev->tail);
+}
+
 static int sbpipe_open(struct inode *inode, struct file *file)
 {
 	struct sbpipe_device *dev;
@@ -110,6 +119,7 @@ static ssize_t sbpipe_read(struct file *file, char __user *buf,
 		mutex_unlock(&dev->lock);
 		if (file->f_flags & O_NONBLOCK)
 			return -EAGAIN;
+		lockdep_assert_not_held(&dev->lock);
 		ret = wait_event_interruptible(dev->readers,
 			READ_ONCE(dev->count) || !READ_ONCE(dev->writer_count));
 		if (ret)
@@ -125,6 +135,7 @@ static ssize_t sbpipe_read(struct file *file, char __user *buf,
 	}
 	dev->head = advance(dev->head, len);
 	WRITE_ONCE(dev->count, dev->count - len);
+	check_ring(dev);
 	mutex_unlock(&dev->lock);
 	wake_up_interruptible(&dev->writers);
 	return len;
@@ -148,6 +159,7 @@ static ssize_t sbpipe_write(struct file *file, const char __user *buf,
 		mutex_unlock(&dev->lock);
 		if (file->f_flags & O_NONBLOCK)
 			return -EAGAIN;
+		lockdep_assert_not_held(&dev->lock);
 		ret = wait_event_interruptible(dev->writers,
 			capacity - READ_ONCE(dev->count) >= required);
 		if (ret)
@@ -166,6 +178,7 @@ static ssize_t sbpipe_write(struct file *file, const char __user *buf,
 		memcpy(dev->buffer, dev->write_stage + first, len - first);
 	dev->tail = advance(dev->tail, len);
 	WRITE_ONCE(dev->count, dev->count + len);
+	check_ring(dev);
 	mutex_unlock(&dev->lock);
 	wake_up_interruptible(&dev->readers);
 	return len;
