@@ -1,0 +1,86 @@
+Kernel: 7.0.0-44-generic
+Architecture: x86_64
+Online CPUs: 4
+PASS T01
+PASS T02
+PASS T03
+PASS T04
+PASS T05
+PASS T06
+PASS T07
+read and write returned EINTR with a handler without SA_RESTART
+PASS T08
+PASS T09
+PASS T10
+PASS T12
+rmmod: ERROR: Module sbpipe is in use
+PASS T11
+T13 /dev/sbpipe0
+writer[0]=1519229
+writer[1]=1535626
+writer[2]=1566280
+writer[3]=1545997
+reader[0]=1543514
+reader[1]=1549824
+reader[2]=1520399
+reader[3]=1553395
+elapsed=60.005s written=6167132 read=6167132 invalid_or_duplicate=0
+PASS T13
+T13 /dev/sbpipe1
+writer[0]=1488216
+writer[1]=1474362
+writer[2]=1434272
+writer[3]=1447033
+reader[0]=1478245
+reader[1]=1428016
+reader[2]=1462502
+reader[3]=1475120
+elapsed=60.006s written=5843883 read=5843883 invalid_or_duplicate=0
+PASS T13
+model /dev/sbpipe0 cap=97 steps=4096 bytes=58059 again=1176 short=414
+PASS T19
+race /dev/sbpipe0: one Q, second reader waited then EOF
+PASS T20
+dup /dev/sbpipe0: EAGAIN -> Z -> EOF
+PASS T21
+model /dev/sbpipe1 cap=97 steps=4096 bytes=58059 again=1176 short=414
+PASS T19
+race /dev/sbpipe1: one Q, second reader waited then EOF
+PASS T20
+dup /dev/sbpipe1: EAGAIN -> Z -> EOF
+PASS T21
+model /dev/sbpipe0 cap=257 steps=4096 bytes=86521 again=614 short=207
+PASS T19
+race /dev/sbpipe0: one Q, second reader waited then EOF
+PASS T20
+dup /dev/sbpipe0: EAGAIN -> Z -> EOF
+PASS T21
+model /dev/sbpipe1 cap=257 steps=4096 bytes=86521 again=614 short=207
+PASS T19
+race /dev/sbpipe1: one Q, second reader waited then EOF
+PASS T20
+dup /dev/sbpipe1: EAGAIN -> Z -> EOF
+PASS T21
+model /dev/sbpipe0 cap=1021 steps=4096 bytes=105023 again=216 short=80
+PASS T19
+race /dev/sbpipe0: one Q, second reader waited then EOF
+PASS T20
+dup /dev/sbpipe0: EAGAIN -> Z -> EOF
+PASS T21
+model /dev/sbpipe1 cap=1021 steps=4096 bytes=105023 again=216 short=80
+PASS T19
+race /dev/sbpipe1: one Q, second reader waited then EOF
+PASS T20
+dup /dev/sbpipe1: EAGAIN -> Z -> EOF
+PASS T21
+PASS T14 (wait/wakeup and stress completed without timeout)
+checker rejected duplicate, missing and interleaved records
+PASS T16
+FAIL: blocked read: n=-1 errno=110 byte=119
+expected failure of T02, exit=1
+PASS T17
+insmod: ERROR: could not insert module ./sbpipe.ko: Invalid parameters
+PASS T04
+PASS T18
+PASS T15
+Unexpected failures: 0

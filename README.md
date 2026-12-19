@@ -91,9 +91,10 @@ ngoài dự kiến.
 
 ## Đối chiếu kết quả
 
-Kết quả mới nằm trong thư mục ubuntu của gói minh chứng đi kèm báo cáo. Tệp
-`results/dmesg.log` trên nhánh là nhật ký của phiên bản trước. Dùng thư mục
-khác khi chạy lại để tránh thay đổi bản tham chiếu trong cây Git. Công cụ
+Tệp `results/tests.log` ghi kết quả 21/21 trên Ubuntu.
+Tệp `results/dmesg.log` cùng lần chạy giữ đủ 658 dòng, với các UUID của ổ đĩa ảo được che.
+Log nguyên bản của cả hai môi trường nằm trong gói minh chứng đi kèm báo cáo.
+Dùng thư mục khác khi chạy lại để tránh thay đổi bản tham chiếu trong cây Git. Công cụ
 Python 3 chỉ kiểm tra log đã lưu, độc lập với script chạy thử.
 
 ```sh
@@ -102,7 +103,7 @@ sudo sh ./run-tests.sh /tmp/sbpipe-local
 python3 tests/review.py /tmp/sbpipe-local
 ```
 
-Để kiểm tra khóa riêng, cấu hình đã dùng nằm trong `debug/kernel.config` của gói minh chứng.
+Cấu hình kernel dùng để kiểm tra khóa nằm tại `diagnostics/kernel.config`.
 Mã nguồn nhân là gói Ubuntu linux-source-7.0.0 phiên bản 7.0.0-44.44.
 Trong cây mã nguồn nhân 7.0.14 đã giải nén, dùng cấu hình này làm .config,
 chạy `make olddefconfig` rồi `make -j6 bzImage modules`. Trong thư mục driver
